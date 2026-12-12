@@ -22,11 +22,13 @@ through an OpenAI-compatible API on `http://127.0.0.1:8080/v1`.
 3. [Alternatives considered](#3-alternatives-considered)
 4. [Installation](#4-installation)
 5. [Using the model](#5-using-the-model)
-6. [Tuning](#6-tuning)
-7. [Troubleshooting](#7-troubleshooting)
-8. [What to expect](#8-what-to-expect)
-9. [Repository layout](#9-repository-layout)
-10. [References](#10-references)
+6. [Choosing a coding client](#6-choosing-a-coding-client)
+7. [Tuning](#7-tuning)
+8. [Troubleshooting](#8-troubleshooting)
+9. [What to expect](#9-what-to-expect)
+10. [Upgrade paths](#10-upgrade-paths)
+11. [Repository layout](#11-repository-layout)
+12. [References](#12-references)
 
 ---
 
@@ -119,7 +121,7 @@ Two constraints drive every choice below:
 | Setting | Value | Why |
 |---|---|---|
 | `--n-gpu-layers 999` | all | Every layer goes to the GPU by default... |
-| `--n-cpu-moe` | 44 of 48 | ...except the experts of 44 layers, kept in RAM. Starting value; [tune it](#6-tuning) |
+| `--n-cpu-moe` | 44 of 48 | ...except the experts of 44 layers, kept in RAM. Starting value; [tune it](#7-tuning) |
 | `--ctx-size` | 65536 | Enough for an agent to read several files and keep a conversation |
 | `--cache-type-k/v` | `q8_0` | Halves KV-cache memory versus f16, with negligible quality loss |
 | `--flash-attn` | on | Less memory and faster attention; required for a quantized V cache |
@@ -140,6 +142,8 @@ Any tool that speaks the OpenAI API can use the server. Three are set up here:
 | **aider** | Pair-programming CLI working through git commits | Works well with mid-size models: edits as diffs, every change is a reviewable commit | <https://aider.chat> |
 
 `llama-server` also has a built-in chat page at <http://127.0.0.1:8080>.
+Which client to use for what is covered in
+[Choosing a coding client](#6-choosing-a-coding-client).
 
 ## 3. Alternatives considered
 
@@ -280,7 +284,60 @@ and CPU. In that case:
 - never expose it directly to the internet. Put it behind a VPN or an SSH
   tunnel instead: `ssh -L 8080:127.0.0.1:8080 your-desktop`.
 
-## 6. Tuning
+## 6. Choosing a coding client
+
+### Why the client matters more with a local model
+
+- **Every client sends hidden instructions with each request** (its system
+  prompt and tool descriptions). They use up part of the context window and
+  must be processed before every answer. Splash's docs measure Claude Code's
+  own prompt at about 33K tokens: half of this setup's 64K context. Prompt
+  processing is also the slow part on this hardware, so a heavy prompt costs
+  twice, in room and in waiting time.
+- **A 30B-A3B model's weak point is long, multi-step tool use**: planning,
+  calling tools in the right order, recovering from errors. Clients that
+  rely less on that get more out of the model.
+
+### Comparison
+
+| Tool | How it works | With this local model |
+|---|---|---|
+| **aider** | You choose the files; it proposes edits as diffs and commits each change to git | **Most reliable.** Needs the least multi-step reasoning, and every change is a commit that is easy to review or undo |
+| **Pi** | Lightweight autonomous agent: reads files, edits, runs commands | **Best agent for local use** thanks to its small system prompt |
+| **opencode** | Full-featured agent, the closest to Claude Code | Polished, but its larger prompt uses more context and slows answers down |
+| **Continue** (VS Code) | Chat and autocomplete in the editor | Good for autocomplete, ideally with a small model such as Qwen2.5-Coder-1.5B on the side |
+| **Claude Code** with a local model | Talks to Anthropic-compatible servers | Heaviest prompt. Makes sense on a large Mac with Splash, not here |
+
+### Pi in more detail
+
+Strengths:
+
+- small system prompt, leaving more of the context for your code;
+- simple, open source, extensible with its own extensions;
+- works with any OpenAI-compatible server.
+
+Limits:
+
+- minimal by design: fewer built-in features than the larger agents;
+- smaller community than aider or opencode;
+- like every autonomous agent, it depends on the model planning and calling
+  tools correctly, which is where a mid-size local model is weakest.
+
+### Recommendation
+
+1. **aider** for daily coding with the local model: refactoring, tests, small
+   features. It gets the most out of a mid-size model.
+2. **Pi** when you want the model to explore and act on its own. Keep tasks
+   small and review `git diff` afterwards.
+3. **A hosted frontier model** (for example Claude Code with Claude) for
+   architecture and complex tasks, where no local model on this hardware can
+   compete.
+
+All three local clients are configured in this repo (`clients/` and
+`scripts/install-pi.sh`). The best way to choose is to give them the same task
+and keep the one whose results you prefer.
+
+## 7. Tuning
 
 Put overrides in `config/llm.local.env` (gitignored) rather than editing
 `config/llm.env`.
@@ -304,7 +361,7 @@ Watch VRAM use with `cat /sys/class/drm/card*/device/mem_info_vram_used`.
 | Slightly better quality | Swap for `Qwen3-Coder-30B-A3B-Instruct-UD-Q4_K_XL.gguf` (update `MODEL_FILE`, `MODEL_SHA256`, `MODEL_SIZE_BYTES`) |
 | More general reasoning | Swap for a general Qwen 35B-A3B MoE model |
 
-## 7. Troubleshooting
+## 8. Troubleshooting
 
 | Symptom | Fix |
 |---|---|
@@ -316,7 +373,7 @@ Watch VRAM use with `cat /sys/class/drm/card*/device/mem_info_vram_used`.
 | Agent cannot call tools | Make sure `--jinja` is set (it is in `serve.sh`) and the client uses the model name `qwen3-coder-30b` |
 | Checksum mismatch | Delete the `.part` file in `~/.local/share/llm/models/` and re-run the download |
 
-## 8. What to expect
+## 9. What to expect
 
 These are estimates for this hardware; `check.sh` measures the real numbers.
 
@@ -328,11 +385,128 @@ These are estimates for this hardware; `check.sh` measures the real numbers.
   For those, hosted frontier models are clearly ahead. A practical split:
   this local model for routine, private or offline work, a hosted model for
   architecture and complex tasks.
-- **To go further locally:** a GPU with 24 GB of VRAM (e.g. a used RTX 3090)
-  or a machine with 64 GB+ of unified memory would allow larger dense models
-  at good speed.
+- **To go further locally:** see [Upgrade paths](#10-upgrade-paths).
 
-## 9. Repository layout
+## 10. Upgrade paths
+
+> Prices below are a snapshot from **December 2026, in France**. A global
+> memory shortage roughly doubled GPU prices during 2026, so check current
+> prices before buying.
+
+### What limits this machine
+
+- **VRAM (8 GB):** the model does not fit on the GPU, so most of it runs from
+  system RAM. More VRAM is the single biggest gain.
+- **Power:** the PC is on an **Eaton Ellipse ECO 800** UPS, rated
+  800 VA / about 500 W. Measured draw with the PC nearly idle: **237 W**
+  (37% load, about 11 minutes of battery). A card that adds much more than
+  the current RX 5700 XT (~225 W) overloads it under AI load.
+- **Power supply:** its wattage cannot be read from software. Check the
+  label on its side: at least 650 W for a 16 GB card, 750 W for a 24 GB card.
+- **Motherboard:** MSI MEG X570 Unify, PCIe 4.0, two x16 slots (x8/x8 when
+  both are used). No limitation there.
+
+To measure the UPS yourself with NUT (`sudo pacman -S nut`):
+
+```bash
+printf '[eaton]\n  driver = usbhid-ups\n  port = auto\n  vendorid = 0463\n' | sudo tee -a /etc/nut/ups.conf
+sudo /usr/lib/nut/usbhid-ups -a eaton -u root -d 1 | grep -E 'device.model|ups.load|power.nominal|realpower|battery.runtime'
+```
+
+Run it once idle and once under load (for example while `check.sh` runs) to
+see the headroom.
+
+### Options
+
+| Option | Memory | Price (Dec 2026) | Power | Gain | Verdict |
+|---|---|---|---|---|---|
+| **RX 9060 XT 16 GB** (new) | 16 GB | ~760–800 € (launch: 370 €) | ~160 W | More of the model on the GPU, maybe ~2× faster (estimate) | Fits the UPS; open-source drivers, same Vulkan setup |
+| **RTX 5060 Ti 16 GB** (new) | 16 GB | ~900–920 € (launch: 449 €) | ~180 W | Same, ~30% faster than the 9060 XT (more memory bandwidth) and CUDA | Fits the UPS; poor value at this price |
+| **RTX 3090 / RX 7900 XTX** (used) | 24 GB | ~$1,250–1,700 (US) | ~350 W + spikes | Current model fully on the GPU; dense 27B models fit | **Overloads the UPS**; needs a 750 W+ PSU |
+| **Radeon AI PRO R9700** | 32 GB | ~$1,800–2,000 (US) | ~300 W | 27–32B fully on the GPU | Borderline on the UPS; too expensive now |
+| **RTX 5090** | 32 GB | ~2,600–5,500 € | ~575 W | Fastest consumer card | Needs a new PSU *and* a new UPS |
+| **Mac mini M5 Pro 64 GB** | 64 GB unified | not confirmed (check apple.com/fr) | ~100 W | 35B-A3B at ~175 tok/s, 27B at 8-bit (Splash figures) | Separate silent machine; best value for local AI |
+| **Mac Studio M5 Max 64 GB / 1 TB** | 64 GB unified | 4,429 € | ~150 W | Same models, faster | Good, but pricier than the mini |
+| **Mac Studio M5 Max 128 GB / 2 TB** | 128 GB unified | 6,739 € (Apple France) | ~150–200 W | **122B-A10B** models, the best Splash supports | Only for 122B-class models |
+
+A 16 GB card speeds things up, but the current model (18.6 GB) still does
+not fit entirely, so it does not change which models you can run. A 32 GB card
+runs 27–32B models fast, but is still too small for 122B-class models, which
+are the real step up in quality.
+
+### Keeping the RX 5700 XT as a second GPU
+
+llama.cpp's Vulkan backend can split one model across GPUs from different
+vendors. A 24 GB card plus the 5700 XT gives 32 GB of VRAM, and the X570 slots
+run at x8/x8, which is enough. But the two GPUs alone draw ~600 W: this needs
+a 1000 W+ PSU and a bigger UPS.
+
+### With a Mac: Splash
+
+On Apple silicon (M3 or newer, macOS 26.4+), use
+[Splash](https://github.com/incoai/splash) instead of llama.cpp. Splash's
+published benchmarks show it 2–4× faster than llama.cpp on the same Mac
+(custom Metal kernels, speculative decoding). It exposes OpenAI- and
+Anthropic-compatible APIs and launches coding agents directly:
+
+```bash
+brew install incoai/tap/splash
+
+# 64 GB+: fast everyday model (~200 tok/s on recent Macs)
+splash serve --model unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_M --max-context 256K
+
+# 128 GB: best quality, 122B MoE (~70 GB, estimate; slower)
+splash serve --model unsloth/Ornith-1.5-122B-GGUF:UD-Q4_K_XL --max-context 200K --language-only
+
+# then, in another terminal
+splash pi          # or: splash opencode / splash claude / splash codex
+```
+
+When running two servers at once, give each a `--max-memory` limit. A Mac can
+also serve the Linux desktop over the network: use an SSH tunnel or an API
+key (see [Network exposure](#network-exposure)).
+
+### Recommendation
+
+1. **Don't buy a GPU at today's prices.** Set a price alert at about 500 €
+   for an RTX 5060 Ti 16 GB or 400 € for an RX 9060 XT 16 GB.
+2. **If you buy a card now:** the RX 9060 XT 16 GB is cheaper and fits the
+   current power setup and drivers.
+3. **For a real jump in local capability:** a Mac mini M5 Pro 64 GB with
+   Splash, rather than a 32 GB card that also needs a new PSU and UPS.
+4. **Before spending more than ~3,000 €:** even a 122B local model stays
+   behind hosted frontier models for architecture work. A local setup pays
+   off for privacy, offline use, unlimited use and the pleasure of running
+   it yourself, not for the best possible results.
+
+### Where to buy in France
+
+- **Compare and set alerts:** [LeDénicheur](https://ledenicheur.fr),
+  [Idealo.fr](https://www.idealo.fr), [Dealabs](https://www.dealabs.com).
+- **Shops:** LDLC, Materiel.net, TopAchat, Cybertek, Grosbill, Alternate.fr,
+  Rue du Commerce, Boulanger, Fnac. Amazon.de / .it / .es often deliver to
+  France at different prices.
+- **Used and refurbished:** Amazon Seconde Main, Leboncoin (with its secure
+  payment), eBay.fr / eBay.de, hardware-forum classifieds. Good used targets:
+  RTX 4060 Ti 16 GB, or RTX 3060 12 GB on a tight budget.
+- **Watch out on marketplaces:** check whether the seller is the shop or a
+  third party; many "cheap" listings are 8 GB versions or complete PCs.
+- **Buying a used card:** test it before paying if you can, prefer a
+  remaining warranty or a seller with returns, run a stress test right away,
+  and check memory temperatures (many 3090s were used for mining).
+
+### Price sources
+
+- [LeDénicheur: RTX 5060 Ti 16GB](https://ledenicheur.fr/s/5060-ti-16gb/) and
+  [RX 9060 XT 16GB](https://ledenicheur.fr/s/rx-9060-xt-16gb/)
+- [Apple France: Mac Studio M5 Max 128 GB](https://www.apple.com/fr/shop/buy-mac/mac-studio/puce-m5-max-cpu-18-c%C5%93urs-gpu-40-c%C5%93urs-128-go-m%C3%A9moire-2to-stockage)
+- [pcprice.watch: used RTX 3090](https://www.pcprice.watch/gpu-buying-guide/rtx-3090-price-used-and-specs)
+- [runaihome: used RX 7900 XTX](https://runaihome.com/blog/used-rx-7900-xtx-local-ai-worth-it-2026/)
+  and [Radeon AI PRO R9700](https://runaihome.com/blog/amd-radeon-ai-pro-r9700-local-ai-hardware-guide-2026/)
+- [Cowcotland: RTX 5090 prices](https://www.cowcotland.com/news/102843/la-rtx-5090-disparait-du-shop-nvidia-pas-en-france-mais-a-6699-euros-c-est-tout-comme.html)
+- [Splash performance figures](https://github.com/incoai/splash/blob/main/docs/performance.md)
+
+## 11. Repository layout
 
 ```
 .
@@ -357,7 +531,7 @@ These are estimates for this hardware; `check.sh` measures the real numbers.
 
 [MIT](LICENSE)
 
-## 10. References
+## 12. References
 
 - llama.cpp: <https://github.com/ggml-org/llama.cpp>
 - llama-server documentation: <https://github.com/ggml-org/llama.cpp/tree/master/tools/server>
@@ -370,6 +544,11 @@ These are estimates for this hardware; `check.sh` measures the real numbers.
 - ROCm supported GPUs: <https://rocm.docs.amd.com/projects/install-on-linux/en/latest/reference/system-requirements.html>
 - Pi coding agent: <https://github.com/earendil-works/pi/tree/main/packages/coding-agent>
 - Pi custom models (`models.json`): <https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/models.md>
+- Continue (VS Code): <https://docs.continue.dev>
 - opencode: <https://opencode.ai/docs/providers/>
 - aider with OpenAI-compatible APIs: <https://aider.chat/docs/llms/openai-compat.html>
-- Splash (macOS only): <https://github.com/incoai/splash>
+- Splash (macOS only): <https://github.com/incoai/splash>,
+  [models](https://github.com/incoai/splash/blob/main/docs/models.md),
+  [server](https://github.com/incoai/splash/blob/main/docs/server.md),
+  [performance](https://github.com/incoai/splash/blob/main/docs/performance.md)
+- NUT (UPS monitoring): <https://networkupstools.org>
