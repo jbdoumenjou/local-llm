@@ -131,10 +131,11 @@ All values live in `config/llm.env`.
 
 ### Clients (optional)
 
-Any tool that speaks the OpenAI API can use the server. Two configs are provided:
+Any tool that speaks the OpenAI API can use the server. Three are set up here:
 
 | Tool | Kind | Why | Ref |
 |---|---|---|---|
+| **Pi** | Minimal terminal coding agent (reads/edits files, runs commands) | Small, fast system prompt, which suits a local model with limited context; open source; one of the agents Splash launches | <https://pi.dev> |
 | **opencode** | Terminal coding agent (reads/edits files, runs commands) | Open source, any OpenAI-compatible provider | <https://opencode.ai> |
 | **aider** | Pair-programming CLI working through git commits | Works well with mid-size models: edits as diffs, every change is a reviewable commit | <https://aider.chat> |
 
@@ -215,6 +216,32 @@ it when you need them: `systemctl --user stop local-llm`.
 **Endpoint:** `http://127.0.0.1:8080/v1`. **Model name:** `qwen3-coder-30b`.
 **API key:** none required (use any string if a client insists).
 
+### Pi
+
+```bash
+./scripts/install-pi.sh
+cd your-project && pi --provider llama-local --model qwen3-coder-30b
+```
+
+The script:
+
+1. checks Node.js is 22.19 or newer (Pi's requirement);
+2. installs `@earendil-works/pi-coding-agent` with npm, pinned to `PI_VERSION`
+   from `config/llm.env`, with `--ignore-scripts` as the Pi README recommends;
+3. adds a `llama-local` provider to `~/.pi/agent/models.json` (or
+   `$PI_CODING_AGENT_DIR/models.json`), built from `config/llm.env` so the URL,
+   model name and context size always match the server. Other providers in
+   that file are kept, and the previous version is backed up as
+   `models.json.bak.<date>`.
+
+Re-run it after changing `PORT`, `MODEL_ALIAS` or `CTX_SIZE`. To start Pi on
+the local model by default, select it with `/model` inside Pi and press
+<kbd>Ctrl</kbd>+<kbd>S</kbd>.
+
+The Pi package moved from `@mariozechner/pi-coding-agent` (now deprecated) to
+`@earendil-works/pi-coding-agent`. If you installed the old one, remove it
+first: `npm uninstall -g @mariozechner/pi-coding-agent`.
+
 ### opencode
 
 ```bash
@@ -285,6 +312,7 @@ Watch VRAM use with `cat /sys/class/drm/card*/device/mem_info_vram_used`.
 | Server fails with out-of-memory / `ErrorOutOfDeviceMemory` | Raise `N_CPU_MOE` or lower `CTX_SIZE` |
 | Generation very slow (< 5 tok/s) | Check the log says the layers are offloaded to `Vulkan0`; close GPU-heavy apps |
 | Unknown option `--n-cpu-moe` or `--flash-attn on` | `llama-cpp` is too old: `sudo pacman -Syu` |
+| Model missing from Pi's `/model` list | Re-run `./scripts/install-pi.sh`; check `~/.pi/agent/models.json` has the `llama-local` provider |
 | Agent cannot call tools | Make sure `--jinja` is set (it is in `serve.sh`) and the client uses the model name `qwen3-coder-30b` |
 | Checksum mismatch | Delete the `.part` file in `~/.local/share/llm/models/` and re-run the download |
 
@@ -318,7 +346,8 @@ These are estimates for this hardware; `check.sh` measures the real numbers.
 │   ├── download-model.sh       # resumable, checksum-verified download
 │   ├── serve.sh                # starts llama-server
 │   ├── check.sh                # smoke test + speed measurement
-│   └── install-service.sh      # optional systemd user service
+│   ├── install-service.sh      # optional systemd user service
+│   └── install-pi.sh           # installs Pi and registers the local server
 └── clients/
     ├── opencode.json           # opencode provider config
     └── aider.conf.yml          # aider config
@@ -339,6 +368,8 @@ These are estimates for this hardware; `check.sh` measures the real numbers.
 - GGUF quantizations: <https://huggingface.co/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF>
 - Mesa RADV (Vulkan driver): <https://docs.mesa3d.org/drivers/radv.html>
 - ROCm supported GPUs: <https://rocm.docs.amd.com/projects/install-on-linux/en/latest/reference/system-requirements.html>
+- Pi coding agent: <https://github.com/earendil-works/pi/tree/main/packages/coding-agent>
+- Pi custom models (`models.json`): <https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/models.md>
 - opencode: <https://opencode.ai/docs/providers/>
 - aider with OpenAI-compatible APIs: <https://aider.chat/docs/llms/openai-compat.html>
 - Splash (macOS only): <https://github.com/incoai/splash>
