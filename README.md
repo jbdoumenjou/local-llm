@@ -237,6 +237,22 @@ curl http://127.0.0.1:8080/v1/chat/completions \
   -d '{"model":"qwen3-coder-30b","messages":[{"role":"user","content":"Hello"}]}'
 ```
 
+### Network exposure
+
+> [!WARNING]
+> The server listens on `127.0.0.1` only and has **no authentication**. Keep it
+> that way unless you need access from another machine.
+
+If you change `HOST` to `0.0.0.0` (or a LAN address), anyone who can reach the
+port can use the model, read the conversations it is sent, and load your GPU
+and CPU. In that case:
+
+- require a key: `./scripts/serve.sh --api-key "$(openssl rand -hex 32)"`, and
+  set the same key in your clients instead of `local`;
+- restrict the port with a firewall to the machines that need it;
+- never expose it directly to the internet. Put it behind a VPN or an SSH
+  tunnel instead: `ssh -L 8080:127.0.0.1:8080 your-desktop`.
+
 ## 6. Tuning
 
 Put overrides in `config/llm.local.env` (gitignored) rather than editing
@@ -292,6 +308,7 @@ These are estimates for this hardware; `check.sh` measures the real numbers.
 
 ```
 .
+├── LICENSE                     # MIT
 ├── README.md
 ├── config/
 │   └── llm.env                 # all settings (model, server, sampling)
@@ -306,6 +323,10 @@ These are estimates for this hardware; `check.sh` measures the real numbers.
     ├── opencode.json           # opencode provider config
     └── aider.conf.yml          # aider config
 ```
+
+## License
+
+[MIT](LICENSE)
 
 ## 10. References
 
