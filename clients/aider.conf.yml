@@ -1,0 +1,6 @@
+# Aider configuration for the local server.
+# Copy to ~/.aider.conf.yml (global) or to a project root as .aider.conf.yml.
+# The "openai/" prefix tells aider to use the OpenAI-compatible API.
+model: openai/qwen3-coder-30b
+openai-api-base: http://127.0.0.1:8080/v1
+openai-api-key: local   # llama-server does not check it, but aider requires one

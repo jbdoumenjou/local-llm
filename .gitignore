@@ -1,0 +1,7 @@
+# Model weights are large binaries: never commit them
+*.gguf
+*.gguf.part
+models/
+
+# Machine-specific overrides (see config/llm.env)
+config/llm.local.env
