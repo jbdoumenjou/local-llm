@@ -13,6 +13,9 @@ through an OpenAI-compatible API on `http://127.0.0.1:8080/v1`.
 ./scripts/check.sh            # smoke test + measured speed (in another terminal)
 ```
 
+Or with make: `make setup`, `make serve`, `make check`. Run `make` alone to
+list every target. The Makefile only calls the scripts above.
+
 ---
 
 ## Contents
@@ -511,6 +514,7 @@ key (see [Network exposure](#network-exposure)).
 ```
 .
 ├── LICENSE                     # MIT
+├── Makefile                    # thin wrapper: one target per script
 ├── README.md
 ├── config/
 │   └── llm.env                 # all settings (model, server, sampling)
